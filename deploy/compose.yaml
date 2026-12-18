@@ -77,7 +77,7 @@ services:
       - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:13002:3000"]
-    mem_limit: 512m
+    mem_limit: 768m
     cpus: 0.5
     networks: [inside, edge]
 

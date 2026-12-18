@@ -14,7 +14,7 @@ Other projects run on the same machine, so this one is limited:
 
 | Resource | Limit |
 |---|---|
-| Memory | 1.8 GB for the four services together |
+| Memory | 2 GB for the four services together |
 | Logs | 30 MB per service |
 | Stored metrics | 15 days or about 500 MB, whichever comes first |
 | Disk | `deploy.sh` refuses to start with less than 15 GB free |

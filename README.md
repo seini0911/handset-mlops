@@ -6,6 +6,8 @@ quality gate, secure delivery, monitoring and drift detection.**
 
 > All data is synthetic. No real IMEI, person or operator data is used.
 
+**Live demo:** https://digit--all.com:10443/docs (scoring needs an API key).
+
 ```
                  ┌────────── MLflow: tracking + registry ──────────┐
  synthetic ──►  train ──► challenger ──► quality gate ──► champion │
