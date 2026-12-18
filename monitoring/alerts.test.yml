@@ -1,0 +1,25 @@
+# Alerts are code, so they have tests: promtool test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'handset_feature_psi{feature="channel"}'
+        values: "0.5x10"
+      - series: 'handset_feature_psi{feature="luhn_valid"}'
+        values: "0.01x10"
+      - series: 'up{job="handset-api"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: InputDrift
+        exp_alerts:
+          - exp_labels: { severity: warning, feature: channel }
+            exp_annotations:
+              summary: Input channel no longer looks like the training data
+              action: See docs/04-runbook.md, "InputDrift"
+      - eval_time: 5m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: handset-api }
+            exp_annotations: { summary: The scoring API is not answering }

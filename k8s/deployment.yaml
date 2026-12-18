@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: handset-api
+  labels: { app: handset-api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5 # how many versions "kubectl rollout undo" can return to
+  selector:
+    matchLabels: { app: handset-api }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } # never fewer pods than requested
+  template:
+    metadata:
+      labels: { app: handset-api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      automountServiceAccountToken: false # the API never calls Kubernetes
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: handset-api
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - name: HANDSET_API_KEY
+              valueFrom:
+                secretKeyRef: { name: handset-api, key: api-key }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          startupProbe: # allows up to 2 minutes for the model to load
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe: # failing: stop sending traffic
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe: # failing: restart the container
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]

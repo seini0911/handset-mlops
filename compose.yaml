@@ -1,0 +1,68 @@
+# Local platform. Every port is bound to 127.0.0.1: nothing here is reachable from outside.
+name: handset-mlops
+
+services:
+  mlflow:
+    build: { context: ., target: trainer }
+    image: handset-trainer:local
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1
+      --backend-store-uri sqlite:////data/mlflow.db
+      --artifacts-destination /data/artifacts
+      --allowed-hosts mlflow:5000,localhost:*,127.0.0.1:*
+    environment:
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false" # background LLM jobs: unused here, heavy on memory
+    volumes: [mlflow-data:/data]
+    ports: ["127.0.0.1:15000:5000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/health')"]
+      interval: 20s
+      timeout: 30s # generous, so a busy laptop is not mistaken for a broken server
+      retries: 10
+      start_period: 120s
+
+  # Jobs, not a service: docker compose run --rm trainer handset train
+  trainer:
+    image: handset-trainer:local
+    profiles: [jobs]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      HANDSET_API_KEY: ${HANDSET_API_KEY:?copy .env.example to .env}
+    volumes: ["./build:/build"]
+    depends_on: { mlflow: { condition: service_healthy } }
+
+  api:
+    build: { context: ., target: api }
+    image: handset-api:local
+    environment:
+      HANDSET_API_KEY: ${HANDSET_API_KEY:?copy .env.example to .env}
+    ports: ["127.0.0.1:18000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
+      interval: 20s
+      timeout: 30s
+      retries: 6
+      start_period: 120s
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["127.0.0.1:19091:9090"]
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:13002:3000"]
+
+volumes:
+  mlflow-data:

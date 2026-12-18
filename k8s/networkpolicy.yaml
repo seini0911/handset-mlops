@@ -1,0 +1,13 @@
+# Accept traffic on port 8000 only, and allow no outgoing traffic at all:
+# the model is inside the image, so the API has nothing to call.
+# Enforced only if the cluster's network plugin supports NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: handset-api
+spec:
+  podSelector:
+    matchLabels: { app: handset-api }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8000 }]

@@ -1,0 +1,9 @@
+# Keep one pod running while nodes are drained for maintenance.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: handset-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: handset-api }

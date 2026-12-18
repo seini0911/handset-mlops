@@ -1,0 +1,99 @@
+# Test -> train -> quality gate -> build -> scan -> deploy to a real (temporary) cluster -> publish.
+# Any failing step stops the release.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.14.0"
+  # Pinned by digest or checksum: a tag can be moved to different content, a digest cannot.
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  KIND_URL: https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pipx install "uv==$UV_VERSION"
+      - run: uv sync --locked --extra train
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest -q
+      - name: Alert rule tests
+        run: >
+          docker run --rm -v "$PWD/monitoring:/m:ro" -w /m --entrypoint promtool
+          prom/prometheus:v3.16.0 test rules alerts.test.yml
+
+  release:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pipx install "uv==$UV_VERSION"
+      - run: uv sync --locked --no-dev --extra train
+
+      - name: Train, pass the quality gate, export
+        run: |
+          uv run --no-sync handset train
+          uv run --no-sync handset promote
+          uv run --no-sync handset export --to build/model
+
+      - name: Build the API image
+        run: docker build --target api -t handset-api:local .
+
+      - name: Scan the image
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image --timeout 20m
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 handset-api:local
+
+      - name: Deploy to a temporary Kubernetes cluster
+        run: |
+          curl -sSLo kind "$KIND_URL"
+          echo "$KIND_SHA256  kind" | sha256sum --check
+          chmod +x kind && ./kind create cluster --wait 120s
+          ./kind load docker-image handset-api:local
+          bash k8s/deploy.sh
+
+      - name: Smoke test
+        run: bash k8s/smoke-test.sh
+
+      - name: Show cluster state on failure
+        if: failure()
+        run: kubectl -n handset get all; kubectl -n handset describe pods; kubectl -n handset logs -l app=handset-api --tail=100
+
+      - name: Log in to the registry
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the tested image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          # Tagged with the commit, so every running image can be traced to its source.
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/api:${GITHUB_SHA::12}"
+          docker tag handset-api:local "$image"
+          docker push "$image"
+          echo "Published \`$image\`" >> "$GITHUB_STEP_SUMMARY"
