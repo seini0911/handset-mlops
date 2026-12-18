@@ -28,7 +28,8 @@ check() {
   echo
 }
 
-docker pull -q "$image"
+# An image loaded with "docker load" is already here and has no registry to pull from.
+docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image"
 if release "$image" && check; then
   [[ -z $previous || $image == "$previous" ]] || echo "$previous" > .previous-image
   echo "$image" > .current-image

@@ -1,6 +1,6 @@
 # 6. Running it on a server
 
-Kubernetes is the target platform, and CI proves the manifests on a temporary cluster. A permanent cluster is too much
+Kubernetes is the target platform; the manifests were tested on a temporary cluster. A permanent cluster is too much
 for one small API on a shared server, so there the **same tested image** runs with Docker Compose.
 
 ```
@@ -29,6 +29,15 @@ bash deploy/deploy.sh ghcr.io/seini0911/handset-mlops/api:TAG
 ```
 `TAG` is the first 12 characters of the commit. The CI run summary shows the full name. `CERT_DIR` must hold
 `SITE_HOST.crt` and `SITE_HOST.key`.
+
+### Without a registry
+If CI has not published an image, build it from a clean clone, scan it, and copy it over:
+```bash
+docker save handset-api:TAG | gzip > handset-api.tar.gz
+scp handset-api.tar.gz root@SERVER:/opt/handset-mlops/
+ssh root@SERVER "gunzip -c /opt/handset-mlops/handset-api.tar.gz | docker load"
+```
+Then run `deploy.sh handset-api:TAG` and delete the archive.
 
 ## Release and roll back
 ```bash

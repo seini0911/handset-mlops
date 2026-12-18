@@ -60,5 +60,7 @@ Open http://127.0.0.1:18000/docs.
 6. [Server](docs/06-server.md): running it on a shared machine
 
 ## Known limits
+The GitHub pipeline has not completed a run yet; so far its steps were run by hand on a laptop.
+
 No true labels after release, no scheduled retraining, and no login on MLflow (local use only). Each pod measures
 drift on its own traffic. The [roadmap](docs/05-roadmap.md) covers each one.
